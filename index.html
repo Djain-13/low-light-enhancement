@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Low-light enhancement, judged by a detector</title>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<style>
+  :root {
+    --fog: #EDF0F4;
+    --paper: #FFFFFF;
+    --ink: #131B2E;
+    --muted: #5B6578;
+    --line: #D6DBE4;
+    --amber: #E39A2D;
+    --amber-soft: #FCEFD6;
+    --blue: #3B5B92;
+    --grey: #8A93A5;
+    --good: #1E7F5C;
+    --bad: #B3402E;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--fog); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+  .page { max-width: 1200px; margin: 0 auto; padding: 40px 24px 72px; }
+  .masthead { max-width: 720px; margin-bottom: 28px; }
+  h1 { font-family: var(--serif); font-weight: 600; font-size: 34px; line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 10px; }
+  .lede { margin: 0; color: var(--muted); font-size: 16px; }
+
+  .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+  .section { margin-top: 28px; }
+
+  /* upload */
+  .drop { padding: 44px 28px; text-align: left; border: 2px dashed var(--line); border-radius: 14px; background: var(--paper);
+          display: flex; gap: 28px; align-items: center; flex-wrap: wrap; transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--amber); background: var(--amber-soft); }
+  .drop h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .drop p { margin: 0; color: var(--muted); max-width: 480px; }
+  .drop-art { width: 96px; height: 72px; border-radius: 8px; flex: none;
+              background: linear-gradient(90deg, #0a0d14 0%, #0a0d14 50%, #d9a35a 50%, #f1d9a8 100%); position: relative; }
+  .drop-art::after { content: ""; position: absolute; left: calc(50% - 1.5px); top: 0; bottom: 0; width: 3px; background: #fff; }
+  .filebar { padding: 14px 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .filebar img { height: 52px; width: auto; border-radius: 6px; border: 1px solid var(--line); }
+  .filebar .name { font-weight: 600; flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn { font: inherit; font-weight: 600; border-radius: 8px; padding: 10px 18px; cursor: pointer; border: 1px solid transparent; }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: #22304d; }
+  .btn.ghost { background: var(--paper); color: var(--ink); border-color: var(--line); display: inline-block; }
+  .btn.ghost:hover { border-color: var(--grey); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .error { margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: #FBE9E5; color: #7C2A1C; border: 1px solid #F0C4BA; }
+
+  /* loading */
+  .loading { padding: 24px; }
+  .skeleton { aspect-ratio: 16 / 9; border-radius: 10px; background: linear-gradient(100deg, #e4e8ef 30%, #f3f5f9 50%, #e4e8ef 70%); background-size: 200% 100%; animation: sweep 1.4s linear infinite; }
+  .loading p { margin: 14px 0 0; color: var(--muted); }
+  @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  /* results */
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .toolbar h2 { font-family: var(--serif); font-size: 24px; font-weight: 600; margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
+  .seg button { font: inherit; border: 0; background: transparent; padding: 8px 14px; cursor: pointer; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
+  .viewer { position: relative; overflow: hidden; border-radius: 12px; background: #000; user-select: none; touch-action: pan-y; cursor: ew-resize; }
+  .viewer img { display: block; width: 100%; height: auto; -webkit-user-drag: none; }
+  .viewer img.top { position: absolute; inset: 0; height: 100%; }
+  .handle { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; display: flex; justify-content: center; }
+  .handle::before { content: ""; width: 3px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+  .grip { position: absolute; top: 50%; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; background: #fff; border: 3px solid var(--amber);
+          display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .grip::before { content: "\2039  \203A"; letter-spacing: 1px; white-space: pre; }
+  .tag { position: absolute; top: 12px; padding: 4px 11px; border-radius: 99px; background: rgba(19,27,46,.82); color: #fff; font-size: 13px; font-weight: 600; pointer-events: none; }
+  .tag.left { left: 12px; }
+  .tag.right { right: 12px; }
+  .caption { margin: 12px 2px 0; color: var(--muted); font-size: 14px; }
+
+  .rail { display: flex; flex-direction: column; gap: 10px; }
+  .method { text-align: left; font: inherit; color: inherit; width: 100%; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); }
+  button.method { cursor: pointer; }
+  button.method:hover { border-color: var(--grey); }
+  .method.selected { border-color: var(--amber); box-shadow: inset 4px 0 0 var(--amber); }
+  .method.base { background: transparent; border-style: dashed; }
+  .method-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .method-name { font-weight: 700; font-size: 16px; }
+  .delta-pill { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; background: var(--fog); color: var(--muted); }
+  .delta-pill.up { background: #DDF1E8; color: var(--good); }
+  .delta-pill.down { background: #F8E1DC; color: var(--bad); }
+  .method-desc { color: var(--muted); font-size: 13px; margin: 2px 0 10px; }
+  .facts { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .facts b { color: var(--ink); font-size: 17px; margin-right: 3px; }
+  .bar { height: 5px; border-radius: 3px; background: var(--fog); margin: 10px 0 0; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .chip { font-size: 12px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); background: var(--paper); }
+
+  .allgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+  .allgrid figure { margin: 0; }
+  .allgrid img { width: 100%; display: block; border-radius: 12px; background: #000; }
+  .allgrid figcaption { margin-top: 10px; }
+
+  .summary { margin: 20px 0 0; font-size: 16px; max-width: 760px; }
+  .summary small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+
+  /* benchmark */
+  .bench { padding: 24px; }
+  .bench h2 { font-family: var(--serif); font-size: 24px; font-weight: 600; margin: 0 0 6px; }
+  .bench .note { margin: 0 0 18px; color: var(--muted); max-width: 720px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 520px; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; font-size: 14px; color: var(--muted); }
+  td.cls { font-weight: 500; white-space: nowrap; }
+  .cell { min-width: 120px; }
+  .cell .v { font-variant-numeric: tabular-nums; font-size: 15px; }
+  .cell .d { font-size: 12px; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .cell .d.up { color: var(--good); }
+  .cell .d.down { color: var(--bad); }
+  td.best { background: var(--amber-soft); }
+  td.best .v { font-weight: 700; }
+  tr.overall td { border-top: 2px solid var(--ink); border-bottom: 0; padding-top: 14px; }
+  tr.overall .v { font-size: 20px; font-family: var(--serif); font-weight: 700; }
+  tr.overall td.cls { font-family: var(--serif); font-size: 17px; font-weight: 700; }
+
+  @media (max-width: 900px) {
+    .stage { grid-template-columns: 1fr; }
+    h1 { font-size: 28px; }
+    .page { padding: 28px 16px 56px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton { animation: none; }
+    .drop { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const { useState, useEffect, useRef } = React;
+const h = React.createElement;
+
+const INFO = {
+  "Original": "The photo as uploaded, with no enhancement.",
+  "CLAHE": "Classical method. Boosts local contrast on the lightness channel.",
+  "Zero-DCE": "Deep learning model, trained from scratch on ExDark."
+};
+const METHOD_COLOR = { "Original": "#8A93A5", "CLAHE": "#3B5B92", "Zero-DCE": "#E39A2D" };
+const CSV_NAME = { Raw: "Raw photos", CLAHE: "CLAHE", ZeroDCE: "Zero-DCE", OVERALL: "Overall" };
+const CSV_COLOR = { Raw: "#8A93A5", CLAHE: "#3B5B92", ZeroDCE: "#E39A2D" };
+const MINUS = "\u2212";
+
+function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+/* ---------- before / after slider ---------- */
+function CompareSlider({ before, after, beforeLabel, afterLabel }) {
+  const [pos, setPos] = useState(50);
+  const ref = useRef(null);
+  const dragging = useRef(false);
+
+  function update(clientX) {
+    const rect = ref.current.getBoundingClientRect();
+    if (!rect.width) return;
+    setPos(Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100)));
+  }
+  function onKey(e) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); setPos(p => Math.max(0, p - 4)); }
+    if (e.key === "ArrowRight") { e.preventDefault(); setPos(p => Math.min(100, p + 4)); }
+  }
+
+  return h("div", {
+      className: "viewer", ref: ref,
+      onPointerDown: e => { dragging.current = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {} update(e.clientX); },
+      onPointerMove: e => { if (dragging.current) update(e.clientX); },
+      onPointerUp: () => { dragging.current = false; },
+      onPointerCancel: () => { dragging.current = false; }
+    },
+    h("img", { src: after, alt: afterLabel, draggable: false }),
+    h("img", { className: "top", src: before, alt: beforeLabel, draggable: false, style: { clipPath: "inset(0 " + (100 - pos) + "% 0 0)" } }),
+    h("div", { className: "handle", style: { left: pos + "%" }, role: "slider", tabIndex: 0,
+               "aria-label": "Drag to compare " + beforeLabel + " and " + afterLabel,
+               "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(pos), onKeyDown: onKey },
+      h("span", { className: "grip" })),
+    h("span", { className: "tag left" }, beforeLabel),
+    h("span", { className: "tag right" }, afterLabel));
+}
+
+/* ---------- one method in the side rail ---------- */
+function MethodRow({ r, original, maxObjects, selected, onSelect }) {
+  const isBase = r.method === "Original";
+  const d = r.num_objects - original.num_objects;
+  const chips = Object.entries(r.class_counts).map(([cls, n]) => h("span", { className: "chip", key: cls }, cls + " \u00d7" + n));
+  const body = [
+    h("div", { className: "method-head", key: "head" },
+      h("span", { className: "method-name" }, r.method),
+      isBase ? null : h("span", { className: "delta-pill " + (d > 0 ? "up" : d < 0 ? "down" : "") },
+        d === 0 ? "same as original" : (d > 0 ? "+" + d : MINUS + Math.abs(d)) + " vs original")),
+    h("div", { className: "method-desc", key: "desc" }, INFO[r.method]),
+    h("div", { className: "facts", key: "facts" },
+      h("span", null, h("b", null, r.num_objects), r.num_objects === 1 ? "object" : "objects"),
+      h("span", null, h("b", null, r.avg_confidence.toFixed(2)), "avg confidence"),
+      h("span", null, h("b", null, r.mean_brightness), "brightness")),
+    h("div", { className: "bar", key: "bar", "aria-hidden": "true" },
+      h("i", { style: { width: (maxObjects ? (r.num_objects / maxObjects) * 100 : 0) + "%", background: METHOD_COLOR[r.method] } })),
+    h("div", { className: "chips", key: "chips" }, chips.length ? chips : h("span", { className: "chip" }, "nothing detected"))
+  ];
+  if (isBase) return h("div", { className: "method base" }, body);
+  return h("button", { className: "method" + (selected ? " selected" : ""), onClick: onSelect, "aria-pressed": selected }, body);
+}
+
+/* ---------- plain-language summary ---------- */
+function buildSummary(results) {
+  const orig = results[0];
+  const parts = results.slice(1).map(r => {
+    const d = r.num_objects - orig.num_objects;
+    if (d === 0) return r.method + " found the same number of objects";
+    return r.method + " found " + (d > 0 ? plural(d, "more object") : plural(-d, "fewer object"));
+  });
+  return "Compared with the original photo, " + parts.join(" and ") + ".";
+}
+
+/* ---------- benchmark table ---------- */
+function Benchmark({ data }) {
+  if (!data || !data.rows || !data.rows.length) {
+    return h("div", { className: "panel bench section" },
+      h("h2", null, "Benchmark on the ExDark test set"),
+      h("p", { className: "note" }, "No benchmark file yet. Run evaluate.py once and reload this page to see how each method scores across 1,105 test images."));
+  }
+  const methods = data.methods;
+  return h("div", { className: "panel bench section" },
+    h("h2", null, "How the methods score across the whole test set"),
+    h("p", { className: "note" }, "Mean average precision (mAP@0.5) of a frozen YOLOv8n detector on 1,105 held-out ExDark images. Higher is better. The small figure beside each score is the change from the raw photos."),
+    h("div", { className: "scroll" },
+      h("table", null,
+        h("thead", null, h("tr", null,
+          h("th", null, "Class"),
+          methods.map(m => h("th", { key: m }, CSV_NAME[m] || m)))),
+        h("tbody", null, data.rows.map(row => {
+          const vals = methods.map(m => row.values[m]);
+          const valid = vals.filter(v => v !== null);
+          const max = valid.length ? Math.max(...valid) : null;
+          const raw = row.values["Raw"];
+          const overall = row.class_name === "OVERALL";
+          return h("tr", { key: row.class_name, className: overall ? "overall" : "" },
+            h("td", { className: "cls" }, CSV_NAME[row.class_name] || row.class_name),
+            methods.map((m, i) => {
+              const v = vals[i];
+              if (v === null) return h("td", { key: m, className: "cell" }, h("span", { className: "v" }, "N/A"));
+              let delta = null;
+              if (m !== "Raw" && raw !== null && raw !== undefined) {
+                const d = v - raw;
+                delta = h("span", { className: "d " + (d >= 0 ? "up" : "down") }, (d >= 0 ? "+" : MINUS) + Math.abs(d).toFixed(3));
+              }
+              return h("td", { key: m, className: "cell" + (v === max ? " best" : "") },
+                h("span", { className: "v" }, v.toFixed(3)), delta,
+                h("div", { className: "bar", "aria-hidden": "true" },
+                  h("i", { style: { width: Math.min(100, (v / 0.8) * 100) + "%", background: CSV_COLOR[m] || "#8A93A5" } })));
+            }));
+        })))));
+}
+
+/* ---------- app ---------- */
+function App() {
+  const [file, setFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [results, setResults] = useState(null);
+  const [selected, setSelected] = useState("Zero-DCE");
+  const [view, setView] = useState("slider");
+  const [mapData, setMapData] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => { fetch("/api/results").then(r => r.json()).then(setMapData).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!file) { setPreviewUrl(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  function pick(f) {
+    if (!f) return;
+    if (!f.type || !f.type.startsWith("image/")) { setError("That file is not an image. Choose a JPG or PNG photo."); return; }
+    setFile(f); setResults(null); setError(null);
+  }
+
+  async function run() {
+    if (!file) return;
+    setLoading(true); setError(null); setResults(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/enhance", { method: "POST", body: form });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.detail || "The server could not process this image.");
+      setResults(json.results);
+    } catch (e) {
+      setError("Something went wrong: " + (e.message || e) + ". Check that the server is still running in your terminal, then try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const input = h("input", { type: "file", accept: "image/*", style: { display: "none" }, onChange: e => { pick(e.target.files[0]); e.target.value = ""; } });
+
+  let upload;
+  if (!file) {
+    upload = h("div", { className: "drop" + (dragOver ? " over" : ""),
+        onDragOver: e => { e.preventDefault(); setDragOver(true); },
+        onDragLeave: () => setDragOver(false),
+        onDrop: e => { e.preventDefault(); setDragOver(false); pick(e.dataTransfer.files[0]); } },
+      h("div", { className: "drop-art", "aria-hidden": "true" }),
+      h("div", { style: { flex: "1 1 260px" } },
+        h("h2", null, "Drop a dark photo here"),
+        h("p", null, "Night scenes and dim rooms work best. Photos from the ExDark dataset are a good test.")),
+      h("label", { className: "btn primary" }, "Choose a photo", input));
+  } else {
+    upload = h("div", { className: "panel filebar" },
+      previewUrl ? h("img", { src: previewUrl, alt: "Your photo" }) : null,
+      h("span", { className: "name" }, file.name),
+      h("label", { className: "btn ghost" }, "Choose another photo", input),
+      h("button", { className: "btn primary", onClick: run, disabled: loading }, loading ? "Working..." : (results ? "Run again" : "Enhance and detect")));
+  }
+
+  let resultsView = null;
+  if (loading) {
+    resultsView = h("div", { className: "panel loading section", role: "status" },
+      h("div", { className: "skeleton" }),
+      h("p", null, "Enhancing with CLAHE and Zero-DCE, then running the detector on each version. This takes about 10 to 30 seconds on a laptop CPU."));
+  } else if (results) {
+    const original = results[0];
+    const maxObjects = Math.max(...results.map(r => r.num_objects));
+    const chosen = results.find(r => r.method === selected) || results[results.length - 1];
+
+    const toolbar = h("div", { className: "toolbar" },
+      h("h2", null, "Results"),
+      h("div", { className: "seg", role: "group", "aria-label": "View" },
+        h("button", { "aria-pressed": view === "slider", onClick: () => setView("slider") }, "Compare with slider"),
+        h("button", { "aria-pressed": view === "all", onClick: () => setView("all") }, "See all three")));
+
+    let main;
+    if (view === "slider") {
+      main = h("div", { className: "stage" },
+        h("div", null,
+          h(CompareSlider, { before: original.image, after: chosen.image, beforeLabel: "Original", afterLabel: chosen.method }),
+          h("p", { className: "caption" }, "Drag the handle across the photo. Green boxes are objects the detector found in each version.")),
+        h("div", { className: "rail" }, results.map(r =>
+          h(MethodRow, { key: r.method, r, original, maxObjects, selected: r.method === chosen.method, onSelect: () => setSelected(r.method) }))));
+    } else {
+      main = h("div", { className: "allgrid" }, results.map(r =>
+        h("figure", { key: r.method },
+          h("img", { src: r.image, alt: r.method + " version with detections" }),
+          h("figcaption", null, h(MethodRow, { r, original, maxObjects, selected: false, onSelect: () => {} })))));
+    }
+
+    resultsView = h("div", { className: "section" },
+      toolbar, main,
+      h("p", { className: "summary" }, buildSummary(results),
+        h("small", null, "Counts on a single photo are only an illustration. The table below measures accuracy over the full test set.")));
+  }
+
+  return h("div", { className: "page" },
+    h("header", { className: "masthead" },
+      h("h1", null, "Low-light enhancement, judged by what a detector can see"),
+      h("p", { className: "lede" },
+        "Upload a dark photo. It is enhanced two ways, with CLAHE (a classical method) and Zero-DCE (a deep learning model trained on ExDark). " +
+        "A YOLOv8 object detector then looks at each version, so you can see whether enhancing the photo actually helps.")),
+    upload,
+    error ? h("div", { className: "error", role: "alert" }, error) : null,
+    resultsView,
+    h(Benchmark, { data: mapData }));
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(h(App));
+</script>
+</body>
+</html>
